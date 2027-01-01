@@ -74,6 +74,28 @@ failure), which is the evidence that the peripheral behaviour really had been di
 Anything measured before that fix is retracted rather than deleted: knowing a number was
 wrong, and why, is worth more than a clean table.
 
+## A shared firmware file, found 2027-01-01
+
+Every tool used to load `firmware/build/rewind-m.elf` by path for as long as it ran, while
+the overflow test and the sweep rebuilt that same file. The lock meant to keep them apart
+lived in the directory a rebuild deletes, and a campaign never took it. Provoked on purpose,
+outside CI:
+
+| What was run | What the campaign measured | Its exit code |
+|---|---|---|
+| overflow test, three times during 24 seeds | 8 of the 24 runs used the 512-byte-buffer build | 0 |
+| 6 seeds, after a sweep that ended at `CONTROL_WORK` 0 | 6 of 6 torn; the shipping build tears one of them | 0 |
+
+A tool now copies the firmware into its own work directory, or builds its variant there,
+before the first run, and holds a lock on that directory until the last one. See
+`tools/workdir.py`.
+
+Nothing on this page is retracted for it. The other numbers were taken in CI, which runs one
+step at a time and sweeps last. Measured again after the change, outside CI and with platform
+files that no longer download anything
+([`SUPPLY-CHAIN.md`](SUPPLY-CHAIN.md#what-renode-used-to-fetch-while-running)): 400 seeds,
+13 torn, the same thirteen.
+
 ## Oracle agreement (M2)
 
 Per push, five seeds, comparing the emulator's independent event count against the totals the
@@ -91,7 +113,7 @@ rather than one trace against another.
 
 ## Recorder against oracle (M3)
 
-Per push, five seeds. The in-firmware recorder's trace is decoded and compared event by
+Per push, twenty seeds. The in-firmware recorder's trace is decoded and compared event by
 event against the emulator's independent record of the same run:
 
 | Date | Seeds | Events | Result | Trace bytes | Cycles/event | Bytes per 1k instructions |
@@ -119,7 +141,7 @@ now have been:
 
 | Gate | What proves it can fail |
 |---|---|
-| Trace comparison | 22 unit tests, including that it rejects a dropped event, a reordered pair, a changed payload, a short tail and an extra event — and that it still catches a missing interrupt despite ignoring interrupt payloads |
+| Trace comparison | Unit tests, including that it rejects a dropped event, a reordered pair, a changed payload, a short tail and an extra event — and that it still catches a missing interrupt despite ignoring interrupt payloads |
 | Recorder overflow handling | A build with a 512-byte buffer, run in CI: events are dropped, the truncated flag is set, exactly one gap record carries the firmware's own count, and the comparison refuses to call the result a match |
 
 The overflow path had been written in M3 and had never once executed. It works, but that
@@ -154,9 +176,11 @@ spotting a failure at all:
 | 2% | 149 |
 | 1% | 299 |
 
-This is why the per-push CI campaign (100 seeds) does not gate on the failure rate: at 1.75%
-it would report zero failures often enough to make the gate flake. It gates on every run
-having produced a readable verdict instead.
+This is why the per-push CI campaign (100 seeds) does not gate on the failure rate. On one
+build the same seeds fail every time, but a change to the firmware redraws them, and at 3.25%
+a fresh draw of 100 holds no failure at all about 4% of the time (`0.9675^100`). The gate
+would then turn red for a change that broke nothing. It gates on every run having produced a
+readable verdict instead.
 
 ## Reproducing
 

@@ -6,7 +6,8 @@
 # reproduction claim mean anything: if the seed were reachable from here, replay
 # would be re-running the experiment rather than reproducing it from evidence.
 #
-# tools/replay.py checks that no SEED line exists here before it will run.
+# tools/gen_run.py refuses to build a replay from this file if it finds a SEED
+# line in it.
 #
 # Constraints, same as the recording peripheral: IronPython with Python 2
 # semantics, ASCII only, and straight-line code - the whole script is

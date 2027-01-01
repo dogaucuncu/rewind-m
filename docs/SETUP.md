@@ -9,6 +9,10 @@
 | Python 3.11+ | platform generation, trace tooling | |
 | Renode 1.16+ | runs the target | see the warning below |
 
+Keep the repository in a folder whose full path has no space, semicolon or quote character
+in it. Renode cannot read such a path, and the tools say so instead of starting a run that
+would fail. Letters of any alphabet are fine.
+
 ## Linux
 
 ```bash

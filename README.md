@@ -10,11 +10,11 @@ reproducible on demand.
 No hardware required. Everything runs on [Renode](https://renode.io/); `make` and one
 command gets you a running target.
 
-> **Status: M5 — failing runs reproduce from their traces.** Thirteen runs out of four
-> hundred hit an intermittent race; CI reproduces every one of them from its trace alone,
-> with the fault intact and the replay side never given the seed. Every number below was
-> measured by a tool in this repository, and the ones that came out worse than the prior art
-> say so. See [Milestones](#milestones).
+> **Status: every milestone done — failing runs reproduce from their traces.** Thirteen runs
+> out of four hundred hit an intermittent race; CI reproduces every one of them from its
+> trace alone, with the fault intact and the replay side never given the seed. Every number
+> below was measured by a tool in this repository, and the ones that came out worse than the
+> prior art say so. See [Milestones](#milestones).
 
 ## Why this exists
 
@@ -94,14 +94,14 @@ of the two specified compressions implemented yet. Different workloads, so it is
 rather than a benchmark — but the direction is stated the way it came out.
 
 A green check is worth nothing until it has been shown capable of going red, so both of
-these are tested rather than trusted. Twenty-two unit tests prove the comparison rejects a
-dropped event, a reordered pair, a changed payload, a short tail and an extra event. And the
+these are tested rather than trusted. Unit tests prove the comparison rejects a dropped
+event, a reordered pair, a changed payload, a short tail and an extra event. And the
 recorder's overflow path — written in M3, never once executed — is now run deliberately in
 CI with an undersized buffer, which must produce dropped events, a truncated flag, a gap
 record carrying the firmware's own count, and a comparison that refuses to call it a match.
 
 ```bash
-python tests/test_trace_format.py            # can the comparison say no?
+python -m unittest discover -s tests         # can the comparison say no? (no Renode needed)
 python tools/verify_recorder.py --count 20   # diff recorder against oracle
 python tools/verify_overflow.py              # make it overflow on purpose
 python tools/verify_oracle.py --count 5      # oracle against the firmware's own counts
@@ -134,8 +134,8 @@ python tools/replay.py --require-torn   # every failing run, reproduced from its
 Renode is deterministic by design. Recording inside a deterministic simulator and replaying
 inside the same deterministic simulator proves nothing — of course it matches.
 
-So every run injects **seeded** non-determinism: sensor noise, interrupt jitter, message
-arrival timing. One rule makes the experiment honest, and CI enforces it:
+So every run injects **seeded** non-determinism: sensor noise and interrupt jitter. One rule
+makes the experiment honest, and CI enforces it:
 
 > **The replay path never receives the seed.** It reads the trace and nothing else.
 

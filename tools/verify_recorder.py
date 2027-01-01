@@ -26,6 +26,7 @@ import sys
 import gen_run
 import renode_run
 import trace_format
+import workdir
 from campaign import find_renode
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -35,7 +36,9 @@ COST_RE = re.compile(r"^recorder cycles_per_event=(\d+) capacity=(\d+)$", re.MUL
 TRACE_RE = re.compile(r"^trace bytes=(\d+) dropped=(\d+)$", re.MULTILINE)
 
 
-def run_one(renode: str, seed: int, work: pathlib.Path, run_for: str) -> dict:
+def run_one(
+    renode: str, elf: pathlib.Path, seed: int, work: pathlib.Path, run_for: str
+) -> dict:
     seed_dir = work / str(seed)
     seed_dir.mkdir(parents=True, exist_ok=True)
 
@@ -46,7 +49,7 @@ def run_one(renode: str, seed: int, work: pathlib.Path, run_for: str) -> dict:
             stale.unlink()
 
     resc = gen_run.generate_resc(
-        seed, seed_dir, uart_out, run_for=run_for, oracle_out=oracle_out
+        seed, seed_dir, uart_out, elf, run_for=run_for, oracle_out=oracle_out
     )
     result: dict = {"seed": seed, "problems": []}
     try:
@@ -153,12 +156,15 @@ def main() -> int:
     status = 0
     seeds = list(range(args.start, args.start + args.count))
 
-    # Each seed is an independent Renode process, so the only reason this was
-    # serial was that nobody had needed more than five of them.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(
-            lambda seed: run_one(renode, seed, args.work, args.run_for), seeds
-        ))
+    with workdir.claim(args.work):
+        elf = workdir.snapshot(args.work)
+        # Each seed is an independent Renode process, so the only reason this
+        # was serial was that nobody had needed more than five of them.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            results = list(pool.map(
+                lambda seed: run_one(renode, elf, seed, args.work, args.run_for),
+                seeds,
+            ))
 
     for result in results:
         seed = result["seed"]

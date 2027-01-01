@@ -6,7 +6,7 @@ the traces match, and none of it would mean anything. So the tests here are
 mostly about proving the check can *fail* - a comparison that has never rejected
 anything is not evidence.
 
-    python -m unittest discover -s tests -t .
+    python tests/test_trace_format.py
 """
 
 import pathlib

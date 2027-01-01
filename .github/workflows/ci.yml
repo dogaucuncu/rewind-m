@@ -53,12 +53,12 @@ jobs:
         with:
           python-version: '3.11'
 
-      # Runs before anything is downloaded: these need only Python, and they are
+      # Runs before anything is downloaded: these need no Renode, and they are
       # what proves the comparator can reject a difference at all. Without them
       # a comparator that always returned "equal" would leave CI green and every
       # claim in the README meaningless.
       - name: Unit tests
-        run: python tests/test_trace_format.py
+        run: python -m unittest discover -s tests -v
 
       - name: Check documentation links
         run: python tools/check_links.py
@@ -125,9 +125,8 @@ jobs:
         run: scripts/test.sh
 
       # M2: the emulator's ground truth against the firmware's own count of the
-      # inputs it consumed. There is no recorder to compare against yet, but if
-      # these two disagree then one of them is wrong, and knowing that now is
-      # cheaper than discovering it in M4 with a recorder in between to blame.
+      # inputs it consumed. The recorder is not involved, so if these two
+      # disagree there is nothing in between to blame.
       - name: Verify oracle against firmware counts
         env:
           RENODE_DIR: ${{ runner.temp }}/renode
@@ -145,8 +144,8 @@ jobs:
       # The overflow path was written in M3 and had never executed. This builds
       # with an undersized buffer on purpose and asserts the whole chain fires:
       # events dropped, trace flagged truncated, gap record written, and the
-      # comparison refusing to call the result a match. It restores the normal
-      # build before returning.
+      # comparison refusing to call the result a match. It builds in a directory
+      # of its own, so the steps after it still measure the normal firmware.
       - name: Verify overflow handling
         env:
           RENODE_DIR: ${{ runner.temp }}/renode
@@ -172,14 +171,16 @@ jobs:
         run: scripts/demo.sh
 
       # Every push runs a short campaign. It deliberately does NOT assert a
-      # failure rate: at the measured 1.75%, a 100-seed run sees zero failures
-      # about 17% of the time, and a gate that flakes teaches people to ignore
-      # CI. What is asserted is that every run produced a verdict - a run we
-      # cannot read is a harness failure, not a pass.
+      # failure rate. The same build fails on the same seeds every time, but a
+      # change to the firmware redraws them, and at the measured 3.25% a fresh
+      # 100 seeds hold no failure about 4% of the time. A gate that turns red for
+      # a change that broke nothing teaches people to ignore CI. What is asserted
+      # is that every run produced a verdict - a run we cannot read is a harness
+      # failure, not a pass.
       #
       # The 400-seed dispatch run is large enough to assert the race is still
-      # reachable: at 1.75%, seeing nothing in 400 runs has probability 0.9825^400,
-      # under one in a thousand.
+      # reachable: at 3.25%, seeing nothing in 400 runs has probability 0.9675^400,
+      # about two in a million.
       - name: Measure race failure rate
         env:
           RENODE_DIR: ${{ runner.temp }}/renode

@@ -12,7 +12,7 @@ Test Teardown     Test Teardown
 Resource          ${RENODEKEYWORDS}
 
 *** Variables ***
-# From the environment, set by scripts/test.sh. See the note in m0_smoke.robot.
+# From the environment, set by scripts/test.sh. See the note in selftest.robot.
 ${SEED}           %{SEED}
 ${PLATFORM}       ${CURDIR}/../build/gen/rewind_${SEED}.repl
 ${ELF}            ${CURDIR}/../firmware/build/rewind-m.elf
