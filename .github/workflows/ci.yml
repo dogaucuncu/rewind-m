@@ -32,7 +32,10 @@ env:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    # A fixed release, not ubuntu-latest: which seeds tear depends on the compiled
+    # firmware, so on the compiler apt installs. ubuntu-latest moved on to another
+    # one, and not one of the seeds replayed below tore any more.
+    runs-on: ubuntu-24.04
     steps:
       # Actions are pinned to commit SHAs, not tags: a tag can be moved to point
       # at different code without anything here changing.

@@ -193,7 +193,9 @@ campaign run so far, all of them produced one.
 
 ## Build and run
 
-Requirements: `arm-none-eabi-gcc`, `make`, Python 3.11+, and Renode 1.16+.
+Requirements: `arm-none-eabi-gcc`, `make`, Python 3.11+, and Renode 1.16+. Use Ubuntu 24.04's
+compiler (13.2.1) for the seeds quoted here: another version builds a firmware that tears on
+other seeds.
 
 ```bash
 scripts/demo.sh                        # record a failing run, replay it from the trace

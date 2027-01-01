@@ -3,14 +3,16 @@
 Every number quoted anywhere in this repository is recorded here with what produced it, so
 a reader can tell a measurement from an estimate — and can tell when one has been retracted.
 
-All runs: Renode 1.16.1 linux-portable-dotnet, `ubuntu-latest` GitHub runner, 4 parallel
-workers, 0.2 emulated seconds per seed, `tools/campaign.py`.
+All runs: Renode 1.16.1 linux-portable-dotnet, arm-none-eabi-gcc 13.2.1 on a GitHub runner
+with Ubuntu 24.04, 4 parallel workers, 0.2 emulated seconds per seed, `tools/campaign.py`.
+Where a run was made elsewhere, it says so.
 
 ## Failure rate of the torn-read race
 
 | Date | Build | Seeds | Torn | Rate | Torn seeds | Status |
 |---|---|---|---|---|---|---|
 | 2026-08-12 | with recorder | 400 | 13 | 3.25% | 6, 34, 70, 72, 144, 147, 177, 182, 187, 197, 239, 245, 285 | **current** |
+| 2027-01-01 | with recorder, gcc 14.2.1, outside CI | 400 | 5 | 1.25% | 20, 38, 213, 230, 247 | another compiler - see below |
 | 2026-08-12 | no recorder | 400 | 7 | 1.75% | 55, 130, 145, 322, 329, 374, 380 | **superseded** - see below |
 | 2026-08-12 | no recorder | 100 | 1 | 1.00% | 55 | superseded |
 | 2026-08-12 | no recorder, stale peripheral | 400 | 5 | 1.25% | 39, 127, 269, 308, 397 | **retracted** - see below |
@@ -73,6 +75,20 @@ failure), which is the evidence that the peripheral behaviour really had been di
 
 Anything measured before that fix is retracted rather than deleted: knowing a number was
 wrong, and why, is worth more than a clean table.
+
+## The seeds belong to a compiler, found 2027-01-01
+
+GitHub's `ubuntu-latest` moved from Ubuntu 24.04 to 26.04, and with it from
+arm-none-eabi-gcc 13.2.1 to 14.2.1. From the same source, the firmware came out 4 bytes
+smaller and the recorder 2 cycles per event faster. None of the thirteen seeds tore any more,
+so the replay step failed. That is what `--require-torn` is for.
+
+Built with 14.2.1, the same 400 seeds tear five times, and none of those five is among the
+thirteen. It is the recorder's effect again: anything that moves the code by a few cycles
+draws another set of seeds.
+
+CI is now pinned to `ubuntu-24.04`. With another compiler, find the seeds of your build with
+`tools/campaign.py` and pass one of them to `scripts/demo.sh`.
 
 ## A shared firmware file, found 2027-01-01
 

@@ -13,6 +13,8 @@ Needs no Renode. The build tests are skipped where there is no ARM compiler.
 
 import argparse
 import ast
+import contextlib
+import io
 import os
 import pathlib
 import shutil
@@ -28,6 +30,7 @@ sys.path.insert(0, str(TOOLS))
 
 import campaign  # noqa: E402
 import gen_run  # noqa: E402
+import replay  # noqa: E402
 import workdir  # noqa: E402
 
 
@@ -270,6 +273,48 @@ class CampaignTests(TempDirTests):
                 campaign.run_seeds("renode", self.tmp / "x.elf",
                                    list(range(50)), args)
         self.assertLess(len(started), 5)
+
+
+class ReplayVerdictTests(TempDirTests):
+    """A recording without the fault and a replay that went its own way are two
+    problems. The first used to be reported as the second, which sends the reader
+    to look for a bug in the trace when all that changed is the compiler."""
+
+    def replay_one(self, recorded_torn, replayed_torn):
+        def result(torn):
+            return {"ticks": 200, "torn": torn, "checksum": "0x1", "outcome": "RUN"}
+
+        argv = ["replay.py", "--seeds", "6", "--require-torn", "--work", str(self.work)]
+        stderr = io.StringIO()
+        with (
+            unittest.mock.patch.multiple(
+                replay,
+                find_renode=lambda _: "renode",
+                record=lambda *_: {"events": [], "result": result(recorded_torn)},
+                replay=lambda *_: {"events": [], "result": result(replayed_torn),
+                                   "truncated": False, "overrun": ""},
+            ),
+            unittest.mock.patch.object(workdir, "snapshot", lambda work: work / "x.elf"),
+            unittest.mock.patch.object(sys, "argv", argv),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(stderr),
+        ):
+            return replay.main(), stderr.getvalue()
+
+    def test_a_clean_recording_points_to_the_compiler(self):
+        status, message = self.replay_one(0, 0)
+        self.assertEqual(status, 1)
+        self.assertIn("campaign.py", message)
+        self.assertNotIn("did not reproduce", message)
+
+    def test_a_different_replay_points_to_the_trace(self):
+        status, message = self.replay_one(1, 2)
+        self.assertEqual(status, 1)
+        self.assertIn("did not reproduce", message)
+        self.assertNotIn("campaign.py", message)
+
+    def test_a_reproduced_fault_passes(self):
+        self.assertEqual(self.replay_one(1, 1), (0, ""))
 
 
 if __name__ == "__main__":

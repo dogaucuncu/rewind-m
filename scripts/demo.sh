@@ -2,7 +2,9 @@
 # Record a run that fails, then reproduce it from the trace alone.
 #
 # This is the whole project in about a minute. Seed 6 is one the campaign found
-# the race in; any of the seeds in docs/MEASUREMENTS.md will do.
+# the race in; any of the seeds in docs/MEASUREMENTS.md will do. They belong to
+# arm-none-eabi-gcc 13.2.1 (Ubuntu 24.04): another compiler tears on other seeds,
+# and tools/campaign.py finds them.
 #
 #   scripts/demo.sh          # seed 6
 #   scripts/demo.sh 144      # some other failing run

@@ -182,6 +182,7 @@ def main() -> int:
     renode = find_renode(args.renode_dir)
     seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
     status = 0
+    diverged = clean = False
 
     with workdir.claim(args.work):
         elf = workdir.snapshot(args.work)
@@ -199,6 +200,7 @@ def main() -> int:
                 continue
 
             problems = compare(original, reproduced)
+            diverged = diverged or bool(problems)
 
             if args.require_torn:
                 torn = original["result"]["torn"]
@@ -212,6 +214,7 @@ def main() -> int:
                         "the firmware output format and VERDICT_RE have diverged"
                     )
                 elif torn == 0:
+                    clean = True
                     problems.append(
                         "the recorded run did not hit the race, so reproducing it "
                         "demonstrates nothing about the fault"
@@ -230,11 +233,21 @@ def main() -> int:
                     f"verdict={res['outcome']}"
                 )
 
-    if status:
+    if diverged:
         print(
             "\nA run did not reproduce from its trace. Either the trace is "
             "missing something the firmware depends on, or the replay path is "
             "feeding it something the recording did not contain.",
+            file=sys.stderr,
+        )
+    if clean:
+        print(
+            "\nA recorded run was clean, so there was no fault to reproduce. Which "
+            "seeds tear depends on the compiled firmware, so on the compiler too: "
+            "the published ones belong to arm-none-eabi-gcc 13.2.1, the version in "
+            "Ubuntu 24.04. To find the ones of this build, run "
+            "`python tools/campaign.py`, then pass them with --seeds, or to "
+            "scripts/demo.sh.",
             file=sys.stderr,
         )
     return status
