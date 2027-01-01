@@ -37,6 +37,7 @@ import sys
 import gen_run
 import renode_run
 import trace_format
+import workdir
 from campaign import find_renode
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -60,14 +61,16 @@ def outcome_of(uart: str) -> dict:
     }
 
 
-def record(renode: str, seed: int, work: pathlib.Path, run_for: str) -> dict:
+def record(
+    renode: str, elf: pathlib.Path, seed: int, work: pathlib.Path, run_for: str
+) -> dict:
     seed_dir = work / f"{seed}-record"
     seed_dir.mkdir(parents=True, exist_ok=True)
     uart_out = seed_dir / "uart.txt"
     if uart_out.exists():
         uart_out.unlink()
 
-    resc = gen_run.generate_resc(seed, seed_dir, uart_out, run_for=run_for)
+    resc = gen_run.generate_resc(seed, seed_dir, uart_out, elf, run_for=run_for)
     proc = renode_run.run_script(renode, resc)
     if not uart_out.exists():
         raise SystemExit(
@@ -94,8 +97,8 @@ def record(renode: str, seed: int, work: pathlib.Path, run_for: str) -> dict:
     }
 
 
-def replay(renode: str, tag: str, work: pathlib.Path, events: list,
-           run_for: str) -> dict:
+def replay(renode: str, elf: pathlib.Path, tag: str, work: pathlib.Path,
+           events: list, run_for: str) -> dict:
     replay_dir = work / f"{tag}-replay"
     replay_dir.mkdir(parents=True, exist_ok=True)
     uart_out = replay_dir / "uart.txt"
@@ -108,7 +111,7 @@ def replay(renode: str, tag: str, work: pathlib.Path, events: list,
     jitter_values = [e.payload for e in events if e.kind == trace_format.KIND_JITTER]
 
     resc = gen_run.generate_replay_resc(
-        tag, replay_dir, uart_out, sensor_values, jitter_values, exhausted,
+        tag, replay_dir, uart_out, elf, sensor_values, jitter_values, exhausted,
         run_for=run_for,
     )
     proc = renode_run.run_script(renode, resc)
@@ -179,57 +182,72 @@ def main() -> int:
     renode = find_renode(args.renode_dir)
     seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
     status = 0
+    diverged = clean = False
 
-    for seed in seeds:
-        try:
-            original = record(renode, seed, args.work, args.run_for)
-            reproduced = replay(renode, str(seed), args.work,
-                                original["events"], args.run_for)
-        except renode_run.RenodeTimeout as exc:
-            # One hung process is one failed seed. Letting it escape would
-            # abandon every seed after it with no record of which one hung.
-            status = 1
-            print(f"seed {seed}: FAIL")
-            print(f"    {exc}")
-            continue
+    with workdir.claim(args.work):
+        elf = workdir.snapshot(args.work)
+        for seed in seeds:
+            try:
+                original = record(renode, elf, seed, args.work, args.run_for)
+                reproduced = replay(renode, elf, str(seed), args.work,
+                                    original["events"], args.run_for)
+            except renode_run.RenodeTimeout as exc:
+                # One hung process is one failed seed. Letting it escape would
+                # abandon every seed after it with no record of which one hung.
+                status = 1
+                print(f"seed {seed}: FAIL")
+                print(f"    {exc}")
+                continue
 
-        problems = compare(original, reproduced)
+            problems = compare(original, reproduced)
+            diverged = diverged or bool(problems)
 
-        if args.require_torn:
-            torn = original["result"]["torn"]
-            if torn is None:
-                # None means the verdict line did not parse. Reporting that as
-                # "did not hit the race" sends the reader to re-measure the
-                # failure rate when the real fault is a regex that no longer
-                # matches a line sitting in the log.
-                problems.append(
-                    "could not read the verdict line from the recorded run - "
-                    "the firmware output format and VERDICT_RE have diverged"
+            if args.require_torn:
+                torn = original["result"]["torn"]
+                if torn is None:
+                    # None means the verdict line did not parse. Reporting that as
+                    # "did not hit the race" sends the reader to re-measure the
+                    # failure rate when the real fault is a regex that no longer
+                    # matches a line sitting in the log.
+                    problems.append(
+                        "could not read the verdict line from the recorded run - "
+                        "the firmware output format and VERDICT_RE have diverged"
+                    )
+                elif torn == 0:
+                    clean = True
+                    problems.append(
+                        "the recorded run did not hit the race, so reproducing it "
+                        "demonstrates nothing about the fault"
+                    )
+
+            if problems:
+                status = 1
+                print(f"seed {seed}: FAIL")
+                for problem in problems:
+                    print(f"    {problem}")
+            else:
+                res = original["result"]
+                print(
+                    f"seed {seed}: reproduced  {len(original['events'])} events, "
+                    f"torn={res['torn']} checksum={res['checksum']} "
+                    f"verdict={res['outcome']}"
                 )
-            elif torn == 0:
-                problems.append(
-                    "the recorded run did not hit the race, so reproducing it "
-                    "demonstrates nothing about the fault"
-                )
 
-        if problems:
-            status = 1
-            print(f"seed {seed}: FAIL")
-            for problem in problems:
-                print(f"    {problem}")
-        else:
-            res = original["result"]
-            print(
-                f"seed {seed}: reproduced  {len(original['events'])} events, "
-                f"torn={res['torn']} checksum={res['checksum']} "
-                f"verdict={res['outcome']}"
-            )
-
-    if status:
+    if diverged:
         print(
             "\nA run did not reproduce from its trace. Either the trace is "
             "missing something the firmware depends on, or the replay path is "
             "feeding it something the recording did not contain.",
+            file=sys.stderr,
+        )
+    if clean:
+        print(
+            "\nA recorded run was clean, so there was no fault to reproduce. Which "
+            "seeds tear depends on the compiled firmware, so on the compiler too: "
+            "the published ones belong to arm-none-eabi-gcc 13.2.1, the version in "
+            "Ubuntu 24.04. To find the ones of this build, run "
+            "`python tools/campaign.py`, then pass them with --seeds, or to "
+            "scripts/demo.sh.",
             file=sys.stderr,
         )
     return status

@@ -4,10 +4,14 @@
 
 | Tool | Why | Notes |
 |---|---|---|
-| `arm-none-eabi-gcc` | builds the firmware | tested with 14.2.Rel1 |
+| `arm-none-eabi-gcc` | builds the firmware | 13.2.1 for the published seeds; 14.2.1 builds and passes the tests too, but tears on other seeds |
 | `make` | build driver | on Windows, use Git Bash — the Makefile uses `mkdir -p` |
 | Python 3.11+ | platform generation, trace tooling | |
 | Renode 1.16+ | runs the target | see the warning below |
+
+Keep the repository in a folder whose full path has no space, semicolon or quote character
+in it. Renode cannot read such a path, and the tools say so instead of starting a run that
+would fail. Letters of any alphabet are fine.
 
 ## Linux
 
@@ -43,8 +47,8 @@ commercial endpoint protection running, this still failed with the same symbol-r
 error — consistent with an antivirus quarantining the freshly extracted, unsigned native
 library before it can be loaded. If you hit this, the options are, in order of robustness:
 
-1. **Use WSL2 with Ubuntu** and follow the Linux instructions. This is also exactly what CI
-   runs, so local results and CI results cannot drift.
+1. **Use WSL2 with Ubuntu 24.04** and follow the Linux instructions. CI runs on the same
+   release, so both build the same firmware and get the same results.
 2. Add an antivirus exclusion for the Renode directory and the temp directory it extracts
    into. Faster, but it is a security setting — decide deliberately.
 3. Build the firmware locally and let CI do the Renode verification. Works, but every check

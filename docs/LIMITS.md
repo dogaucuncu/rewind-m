@@ -8,9 +8,10 @@ than none.
 
 | Source | Captured | Note |
 |---|---|---|
-| Sensor data register reads | planned (M3) | the primary input; seeded per run |
-| Interrupt delivery position | planned (M3) | timestamped with DWT CYCCNT |
-| UART receive timing and framing | planned (M3) | |
+| Sensor data register reads | yes | the primary input; seeded per run |
+| Timer jitter register reads | yes | sets the length of the next tick; seeded per run |
+| Interrupt delivery position | yes | its place in the event sequence, timestamped with DWT CYCCNT |
+| UART receive timing and framing | **no** | the demo firmware only transmits |
 | DMA transfers racing the main loop | **no** | out of scope for v1 |
 | RTOS task scheduling | **no** | v1 is bare metal by construction |
 | Multi-core / inter-core races | **no** | single Cortex-M4 |
@@ -27,9 +28,10 @@ Renode is a functional simulator, not cycle-accurate. Two consequences:
 1. **DWT CYCCNT values do not match what the same firmware would produce on a real board.**
    Replay therefore does not depend on cycle counts being reproducible; it aligns on the
    recorded event sequence and uses timestamps only as ordering information.
-2. **Real-time behaviour cannot be proven here.** The recorder's cost is measured in cycles
-   and gated in CI, but "the instrumented firmware still meets its deadlines on physical
-   hardware" is a claim this repository does not support. Validating it needs a board.
+2. **Real-time behaviour cannot be proven here.** CI measures the recorder's cost in cycles
+   on every push and prints it, but "the instrumented firmware still meets its deadlines on
+   physical hardware" is a claim this repository does not support. Validating it needs a
+   board.
 
 ## Where interrupts land is implied here, but would not be on hardware
 
@@ -87,16 +89,16 @@ that unsaid.
 
 ## Divergence, overflow, and other honest failures
 
-- **Ring buffer overflow.** If the recorder cannot keep up, the overflow is written into the
-  trace as an explicit gap marker. Replay stops at that marker rather than continuing past a
-  hole and pretending the result is faithful.
-- **Replay divergence.** During replay, every recorded event is checked against what the
-  firmware actually asks for. If event N does not match, replay fails loudly. A silently
-  wrong replay is the one outcome this project treats as unacceptable.
+- **Buffer overflow.** When the buffer is full, the events that no longer fit are counted,
+  and the count is written into the trace as an explicit gap record. Replay refuses a trace
+  like that instead of running up to the hole and pretending the result is faithful.
+- **Replay divergence.** The replayed run records a trace of its own, and the two are
+  compared event by event. If event N does not match, replay fails and says which one. A
+  silently wrong replay is the one outcome this project treats as unacceptable.
 - **The seed never reaches replay.** Replay reads the trace and nothing else. This is what
   makes the reproduction claim meaningful rather than circular, and CI enforces it.
 
 ## Scope
 
-One board (STM32F4 Discovery), one CPU, bare metal, C. Everything above the "no" line stays
-out until the core is proven.
+One board (STM32F4 Discovery), one CPU, bare metal, C. Everything marked **no** in the table
+at the top is outside v1.

@@ -26,6 +26,15 @@ Create Rewind Machine
     Create Terminal Tester    ${UART}
 
 *** Test Cases ***
+Platform Needs Nothing From The Network
+    [Documentation]           Renode's own STM32F4 description downloads a file
+    ...                       every time a machine is created. The generated
+    ...                       platform replaces that step; a Renode version that
+    ...                       brought it back would be noticed here.
+    Create Log Tester         0
+    Create Rewind Machine
+    Should Not Be In Log      Downloading
+
 Firmware Boots And Reports
     Create Rewind Machine
     Start Emulation

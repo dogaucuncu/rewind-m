@@ -16,7 +16,7 @@ Figures gathered 2026-08-12 from the GitHub API.
 |---|---|---|---|
 | **Renode** (`renode/renode`) | high-risk features, no security contact | ~2.7k stars, Antmicro-backed, actively developed. It emulates guest binaries and executes IronPython from platform descriptions — third-party code execution is what it is *for*. No `SECURITY.md`. | None. It is the project's reason for existing, and the archive is pinned by SHA-256 (see below). |
 | **telnetlib3** (`jquast/telnetlib3`) | single maintainer, low popularity, no security contact | ~173 stars, 14 contributors, personal account. Pulled in by Renode's test requirements; this project never imports it. | Not ours to swap — it arrives through Renode. Version is now pinned exactly. |
-| **robotframework-retryfailed** (`MarketSquare/…`) | low popularity, stale | ~19 stars, last push 2025-12-02. Community org rather than a single person, which softens it. | Not ours to swap; arrives through Renode's requirements. |
+| **robotframework-retryfailed** (`MarketSquare/…`) | low popularity, stale, no security contact | ~19 stars, last push 2025-12-02. Community org rather than a single person, which softens it. | Not ours to swap; arrives through Renode's requirements. |
 | **PyYAML** (`yaml/pyyaml`) | high-risk features, past CVEs | ~2.9k stars, organisation-owned. Deserialisation is its whole job and it has a history of unsafe-load CVEs. Nothing here calls it directly. | None warranted; the safe API is what its consumers use. |
 | **psutil** (`giampaolo/psutil`) | single maintainer | ~11.3k stars, 100+ contributors, `SECURITY.md` present, actively maintained by a long-standing, publicly identifiable maintainer. Listed for completeness rather than concern. | None. |
 
@@ -46,6 +46,21 @@ comes from the Ubuntu archive and is distribution-signed. None met a risk criter
   setting someone can change from a web page.
 - **A CI step fails the build if anything modifies tracked files after checkout**, which is
   what would catch a dependency writing into the working tree.
+- **Nothing is downloaded while the emulator runs.** See below; a robot test fails if that
+  ever changes.
+
+## What Renode used to fetch while running
+
+Verifying the archive is worth little if the program inside it then goes and fetches more.
+It did. Renode's own STM32F4 description (`platforms/cpus/stm32f4.repl`) opens its init block
+with `ApplySVD @https://dl.antmicro.com/projects/renode/svd/STM32F40x.svd.gz`, so a run could
+ask that server for a file no checksum here covers. With the server out of reach, no robot
+test could load the platform at all, and every other run first went through five attempts.
+
+The file holds the names and reset values of the chip's registers, which Renode uses for
+peripherals it does not model. This firmware touches none of those. So the platform files
+written by `tools/gen_run.py` replace that init block with the rest of its own lines, and the
+download is gone. The results did not change: the same 13 of 400 seeds tear.
 
 ## Recommendations
 

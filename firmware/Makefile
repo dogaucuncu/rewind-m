@@ -8,6 +8,8 @@ CC      := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
 SIZE    := $(CROSS)size
 
+# Overridden by tools/workdir.py, which builds variants in directories of their
+# own so that nothing but this default ever lands in build/.
 BUILD   := build
 TARGET  := $(BUILD)/rewind-m
 
@@ -21,10 +23,12 @@ CPUFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft
 # EXTRA_CFLAGS lets the campaign runner sweep -DCONTROL_WORK=N without editing
 # the source, so calibrating how rare the race is costs one CI run, not one per
 # candidate value.
+# -MMD writes down which headers each object came from. Without it, changing one
+# rebuilt nothing and every tool went on measuring the previous firmware.
 CFLAGS  := $(CPUFLAGS) -O1 -g3 -std=c11 \
            -Wall -Wextra -Werror -Wshadow -Wundef \
            -ffunction-sections -fdata-sections \
-           -fno-common -fno-builtin $(EXTRA_CFLAGS)
+           -fno-common -fno-builtin -MMD -MP $(EXTRA_CFLAGS)
 
 LDFLAGS := $(CPUFLAGS) -T stm32f407.ld -nostdlib -nostartfiles \
            -Wl,--gc-sections -Wl,-Map=$(TARGET).map
@@ -36,10 +40,10 @@ all: $(TARGET).elf $(TARGET).bin
 $(BUILD):
 	mkdir -p $(BUILD)
 
-$(BUILD)/%.o: src/%.c | $(BUILD)
+$(BUILD)/%.o: src/%.c Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(TARGET).elf: $(OBJS)
+$(TARGET).elf: $(OBJS) stm32f407.ld
 	$(CC) $(OBJS) $(LDFLAGS) -o $@
 
 $(TARGET).bin: $(TARGET).elf
@@ -50,3 +54,5 @@ size: $(TARGET).elf
 
 clean:
 	rm -rf $(BUILD)
+
+-include $(OBJS:.o=.d)

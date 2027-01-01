@@ -1,7 +1,7 @@
 # Trace format
 
-Fixed before either producer exists, so the in-firmware recorder (M3) and the emulator
-oracle (M2) are writing to a specification rather than to each other.
+Fixed before either producer existed, so that the in-firmware recorder and the emulator
+oracle were written to a specification rather than to each other.
 
 ## The logical model
 
@@ -32,7 +32,7 @@ recorder attributed each interrupt correctly.
 
 ## Writing hooks that survive Renode
 
-The oracle is four lines of Python embedded in a Renode script, and every one of the
+The oracle is a few one-line Python hooks in a Renode script, and every one of the
 constraints below cost a debugging round to find. They are recorded here because the failure
 modes are all silent — the run completes, the trace parses, and the numbers are wrong.
 
@@ -89,8 +89,8 @@ oracle runs outside the target and has no byte budget.
 
 ### Device encoding — binary, specified here, implemented in M3
 
-The recorder runs inside the firmware with a fixed cycle budget and a bounded ring buffer,
-so its encoding has to be cheap to *write*, not cheap to read.
+The recorder runs inside the firmware with a fixed cycle budget and a bounded buffer, so its
+encoding has to be cheap to *write*, not cheap to read.
 
 ```
 Header (8 bytes)
@@ -125,10 +125,13 @@ but the number is not going to be dressed up.
 
 ### Gaps
 
-If the ring buffer overflows, the recorder writes a `G` record whose payload is the number
-of events it dropped, and sets the truncation flag in the header. Replay stops at a gap and
-says so. It never continues past a hole and presents the result as faithful — a silently
-wrong replay is the one outcome this project treats as unacceptable.
+When the buffer is full, the recorder drops the events that no longer fit. The trace then
+ends in a `G` record whose payload is how many were dropped, and the truncation flag is set
+in the header. It is not a ring buffer: overwriting the oldest events would lose the start of
+the run, which is where a replay has to begin.
+
+Replay refuses a truncated trace and says so. It never presents a run with a hole in it as
+faithful — a silently wrong replay is the one outcome this project treats as unacceptable.
 
 ## What is not in the trace, and why
 

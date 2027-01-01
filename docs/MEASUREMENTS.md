@@ -3,14 +3,16 @@
 Every number quoted anywhere in this repository is recorded here with what produced it, so
 a reader can tell a measurement from an estimate — and can tell when one has been retracted.
 
-All runs: Renode 1.16.1 linux-portable-dotnet, `ubuntu-latest` GitHub runner, 4 parallel
-workers, 0.2 emulated seconds per seed, `tools/campaign.py`.
+All runs: Renode 1.16.1 linux-portable-dotnet, arm-none-eabi-gcc 13.2.1 on a GitHub runner
+with Ubuntu 24.04, 4 parallel workers, 0.2 emulated seconds per seed, `tools/campaign.py`.
+Where a run was made elsewhere, it says so.
 
 ## Failure rate of the torn-read race
 
 | Date | Build | Seeds | Torn | Rate | Torn seeds | Status |
 |---|---|---|---|---|---|---|
 | 2026-08-12 | with recorder | 400 | 13 | 3.25% | 6, 34, 70, 72, 144, 147, 177, 182, 187, 197, 239, 245, 285 | **current** |
+| 2027-01-01 | with recorder, gcc 14.2.1, outside CI | 400 | 5 | 1.25% | 20, 38, 213, 230, 247 | another compiler - see below |
 | 2026-08-12 | no recorder | 400 | 7 | 1.75% | 55, 130, 145, 322, 329, 374, 380 | **superseded** - see below |
 | 2026-08-12 | no recorder | 100 | 1 | 1.00% | 55 | superseded |
 | 2026-08-12 | no recorder, stale peripheral | 400 | 5 | 1.25% | 39, 127, 269, 308, 397 | **retracted** - see below |
@@ -74,6 +76,42 @@ failure), which is the evidence that the peripheral behaviour really had been di
 Anything measured before that fix is retracted rather than deleted: knowing a number was
 wrong, and why, is worth more than a clean table.
 
+## The seeds belong to a compiler, found 2027-01-01
+
+GitHub's `ubuntu-latest` moved from Ubuntu 24.04 to 26.04, and with it from
+arm-none-eabi-gcc 13.2.1 to 14.2.1. From the same source, the firmware came out 4 bytes
+smaller and the recorder 2 cycles per event faster. None of the thirteen seeds tore any more,
+so the replay step failed. That is what `--require-torn` is for.
+
+Built with 14.2.1, the same 400 seeds tear five times, and none of those five is among the
+thirteen. It is the recorder's effect again: anything that moves the code by a few cycles
+draws another set of seeds.
+
+CI is now pinned to `ubuntu-24.04`. With another compiler, find the seeds of your build with
+`tools/campaign.py` and pass one of them to `scripts/demo.sh`.
+
+## A shared firmware file, found 2027-01-01
+
+Every tool used to load `firmware/build/rewind-m.elf` by path for as long as it ran, while
+the overflow test and the sweep rebuilt that same file. The lock meant to keep them apart
+lived in the directory a rebuild deletes, and a campaign never took it. Provoked on purpose,
+outside CI:
+
+| What was run | What the campaign measured | Its exit code |
+|---|---|---|
+| overflow test, three times during 24 seeds | 8 of the 24 runs used the 512-byte-buffer build | 0 |
+| 6 seeds, after a sweep that ended at `CONTROL_WORK` 0 | 6 of 6 torn; the shipping build tears one of them | 0 |
+
+A tool now copies the firmware into its own work directory, or builds its variant there,
+before the first run, and holds a lock on that directory until the last one. See
+`tools/workdir.py`.
+
+Nothing on this page is retracted for it. The other numbers were taken in CI, which runs one
+step at a time and sweeps last. Measured again after the change, outside CI and with platform
+files that no longer download anything
+([`SUPPLY-CHAIN.md`](SUPPLY-CHAIN.md#what-renode-used-to-fetch-while-running)): 400 seeds,
+13 torn, the same thirteen.
+
 ## Oracle agreement (M2)
 
 Per push, five seeds, comparing the emulator's independent event count against the totals the
@@ -91,7 +129,7 @@ rather than one trace against another.
 
 ## Recorder against oracle (M3)
 
-Per push, five seeds. The in-firmware recorder's trace is decoded and compared event by
+Per push, twenty seeds. The in-firmware recorder's trace is decoded and compared event by
 event against the emulator's independent record of the same run:
 
 | Date | Seeds | Events | Result | Trace bytes | Cycles/event | Bytes per 1k instructions |
@@ -119,7 +157,7 @@ now have been:
 
 | Gate | What proves it can fail |
 |---|---|
-| Trace comparison | 22 unit tests, including that it rejects a dropped event, a reordered pair, a changed payload, a short tail and an extra event — and that it still catches a missing interrupt despite ignoring interrupt payloads |
+| Trace comparison | Unit tests, including that it rejects a dropped event, a reordered pair, a changed payload, a short tail and an extra event — and that it still catches a missing interrupt despite ignoring interrupt payloads |
 | Recorder overflow handling | A build with a 512-byte buffer, run in CI: events are dropped, the truncated flag is set, exactly one gap record carries the firmware's own count, and the comparison refuses to call the result a match |
 
 The overflow path had been written in M3 and had never once executed. It works, but that
@@ -154,9 +192,11 @@ spotting a failure at all:
 | 2% | 149 |
 | 1% | 299 |
 
-This is why the per-push CI campaign (100 seeds) does not gate on the failure rate: at 1.75%
-it would report zero failures often enough to make the gate flake. It gates on every run
-having produced a readable verdict instead.
+This is why the per-push CI campaign (100 seeds) does not gate on the failure rate. On one
+build the same seeds fail every time, but a change to the firmware redraws them, and at 3.25%
+a fresh draw of 100 holds no failure at all about 4% of the time (`0.9675^100`). The gate
+would then turn red for a change that broke nothing. It gates on every run having produced a
+readable verdict instead.
 
 ## Reproducing
 

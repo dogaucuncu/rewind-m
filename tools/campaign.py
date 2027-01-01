@@ -19,12 +19,12 @@ import json
 import os
 import pathlib
 import shutil
-import subprocess
 import sys
 import time
 
 import gen_run
 import renode_run
+import workdir
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_WORK = REPO / "build" / "campaign"
@@ -82,7 +82,9 @@ def classify(uart_text: str) -> tuple[str, dict]:
     return OUTCOME_NO_VERDICT, stats
 
 
-def run_one(renode: str, seed: int, work: pathlib.Path, run_for: str) -> dict:
+def run_one(
+    renode: str, elf: pathlib.Path, seed: int, work: pathlib.Path, run_for: str
+) -> dict:
     seed_dir = work / str(seed)
     seed_dir.mkdir(parents=True, exist_ok=True)
 
@@ -92,7 +94,7 @@ def run_one(renode: str, seed: int, work: pathlib.Path, run_for: str) -> dict:
     if uart_out.exists():
         uart_out.unlink()
 
-    resc = gen_run.generate_resc(seed, seed_dir, uart_out, run_for=run_for)
+    resc = gen_run.generate_resc(seed, seed_dir, uart_out, elf, run_for=run_for)
 
     started = time.monotonic()
     try:
@@ -128,69 +130,27 @@ def run_one(renode: str, seed: int, work: pathlib.Path, run_for: str) -> dict:
     }
 
 
-BUILD_LOCK = REPO / "firmware" / "build" / ".rebuild.lock"
-
-
-def rebuild_with(extra_cflags: str = "") -> None:
-    """Rebuild the firmware from clean with extra compiler flags.
-
-    Shared with the overflow test, which needs a deliberately undersized trace
-    buffer. Always builds from clean: a stale object file compiled with
-    different flags is exactly the kind of thing that makes a measurement quietly
-    describe the wrong binary.
-
-    Held under an exclusive lock because every tool loads the same
-    firmware/build/rewind-m.elf by path. Without it, running the overflow test
-    while a campaign is in flight leaves the campaign measuring a 512-byte-buffer
-    binary and reporting numbers that look entirely plausible - the same shape as
-    the stale-peripheral incident in docs/MEASUREMENTS.md.
-    """
-    BUILD_LOCK.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        lock = os.open(BUILD_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
-        raise SystemExit(
-            f"{BUILD_LOCK} exists: another tool is rebuilding the firmware, and "
-            "sharing one build directory would make both measure the wrong "
-            "binary. Wait for it, or delete the lock if nothing is running."
-        ) from None
-    try:
-        os.write(lock, (extra_cflags or "defaults").encode("ascii"))
-        os.close(lock)
-        _rebuild_locked(extra_cflags)
-    finally:
-        BUILD_LOCK.unlink(missing_ok=True)
-
-
-def _rebuild_locked(extra_cflags: str) -> None:
-    subprocess.run(
-        ["make", "-C", str(REPO / "firmware"), "clean"],
-        check=True, capture_output=True, text=True,
-    )
-    args = ["make", "-C", str(REPO / "firmware")]
-    if extra_cflags:
-        args.append(f"EXTRA_CFLAGS={extra_cflags}")
-    proc = subprocess.run(args, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise SystemExit(f"build failed for {extra_cflags or 'defaults'}:\n{proc.stderr}")
-
-
-def rebuild(control_work: int) -> None:
-    """Rebuild the firmware with a given CONTROL_WORK, for sweeps."""
-    rebuild_with(f"-DCONTROL_WORK={control_work}")
-
-
-def run_seeds(renode: str, seeds: list[int], args) -> list[dict]:
+def run_seeds(
+    renode: str, elf: pathlib.Path, seeds: list[int], args
+) -> list[dict]:
     results: list[dict] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futures = {
-            pool.submit(run_one, renode, seed, args.work, args.run_for): seed
+            pool.submit(run_one, renode, elf, seed, args.work, args.run_for): seed
             for seed in seeds
         }
-        for done, future in enumerate(concurrent.futures.as_completed(futures), 1):
-            results.append(future.result())
-            if done % 25 == 0 or done == len(seeds):
-                print(f"  {done}/{len(seeds)}", flush=True)
+        try:
+            for done, future in enumerate(
+                concurrent.futures.as_completed(futures), 1
+            ):
+                results.append(future.result())
+                if done % 25 == 0 or done == len(seeds):
+                    print(f"  {done}/{len(seeds)}", flush=True)
+        except BaseException:
+            # Without this, leaving the block waits for every seed still queued:
+            # Ctrl+C on a 400-seed campaign went on to run all 400.
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
     results.sort(key=lambda r: r["seed"])
     return results
 
@@ -217,7 +177,7 @@ def main() -> int:
     parser.add_argument("--count", type=int, default=100, help="number of seeds")
     parser.add_argument(
         "--sweep",
-        help="comma-separated CONTROL_WORK values; rebuilds and measures each",
+        help="comma-separated CONTROL_WORK values; builds and measures each",
     )
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--renode-dir", default=os.environ.get("RENODE_DIR"))
@@ -245,27 +205,31 @@ def main() -> int:
         sweep_values = [int(v) for v in args.sweep.split(",") if v.strip()]
 
     passes: list[dict] = []
-    if sweep_values:
-        print(f"sweeping CONTROL_WORK over {sweep_values}, {len(seeds)} seeds each")
-        for value in sweep_values:
-            print(f"\n-- CONTROL_WORK={value}")
-            rebuild(value)
-            results = run_seeds(renode, seeds, args)
+    with workdir.claim(args.work):
+        if sweep_values:
+            print(
+                f"sweeping CONTROL_WORK over {sweep_values}, {len(seeds)} seeds each"
+            )
+            for value in sweep_values:
+                print(f"\n-- CONTROL_WORK={value}")
+                elf = workdir.build(args.work, f"-DCONTROL_WORK={value}")
+                results = run_seeds(renode, elf, seeds, args)
+                summary = summarise(results)
+                summary["control_work"] = value
+                summary["results"] = results
+                passes.append(summary)
+                print(
+                    f"   torn {summary['torn']}/{summary['total']}"
+                    f"  ({summary['torn_rate'] * 100:.2f}%)"
+                    f"  broken {summary['broken']}"
+                )
+        else:
+            print(f"running {len(seeds)} seeds on {args.jobs} workers using {renode}")
+            elf = workdir.snapshot(args.work)
+            results = run_seeds(renode, elf, seeds, args)
             summary = summarise(results)
-            summary["control_work"] = value
             summary["results"] = results
             passes.append(summary)
-            print(
-                f"   torn {summary['torn']}/{summary['total']}"
-                f"  ({summary['torn_rate'] * 100:.2f}%)"
-                f"  broken {summary['broken']}"
-            )
-    else:
-        print(f"running {len(seeds)} seeds on {args.jobs} workers using {renode}")
-        results = run_seeds(renode, seeds, args)
-        summary = summarise(results)
-        summary["results"] = results
-        passes.append(summary)
 
     final = passes[-1]
     counts = final["counts"]
