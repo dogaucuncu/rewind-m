@@ -41,9 +41,8 @@ void recorder_event(uint8_t kind, uint32_t payload)
     uint32_t delta = now - g_last_cycles;
 
     if ((TRACE_CAPACITY - g_len) < TRACE_MAX_RECORD) {
-        /* Deliberately does not advance g_last_cycles: the next record that does
-         * fit then carries a delta spanning the dropped events, so timestamps
-         * after a gap stay correct relative to the start of the run. */
+        /* Nothing leaves the buffer during a run, so once one record does not fit,
+         * none after it will either: from here on events are counted, not stored. */
         g_dropped++;
         return;
     }
